@@ -15,9 +15,13 @@ On the sample book: **~₹9.7 cr loss provision, and 21 of 175 customers served 
 - Recomputes live as you move the analysis date, change model assumptions (LGD, cost of capital, provision rates), or upload your own file.
 
 ## Use it
-Open the **live demo** above, then click **Load sample book** to run it on a representative ~₹500 cr book (synthetic, benchmarked, not a real company). Or upload your own invoice file: one row per invoice, with at least a Customer (ID or name), Invoice Date, and Invoice Amount. Optional columns (payment date, delivery zone, credit terms, gross margin %) sharpen the analysis.
+Open the **live demo** above. It loads with the sample book already analysed, so you land on a working dashboard with no clicks needed.
 
-Use the live link, not a downloaded copy. Opening `index.html` straight from disk stops the browser from loading the bundled sample file (a `file://` security restriction), so the sample button fails. To run it locally, serve the folder over HTTP instead, for example:
+- **Explore the sample:** a representative ~₹500 cr book (synthetic, benchmarked, not a real company). Move the **analysis date** to age the receivables, open **Adjust assumptions** to change LGD, cost of capital or the provision rates, and click any cell in the risk-by-margin grid to filter the priority table to those customers.
+- **Upload your own:** drop in an invoice file, one row per invoice, with at least a Customer (ID or name), Invoice Date, and Invoice Amount. Optional columns (payment date, delivery zone, credit terms, gross margin %) sharpen the analysis. The analysis date snaps to the newest invoice in your file automatically, so the ageing is correct.
+- **Switch back:** once your file is loaded, click **Clear and show the sample instead** to return to the representative book.
+
+Use the live link, not a downloaded copy. Opening `index.html` straight from disk stops the browser from loading the bundled sample file (a `file://` security restriction), so the sample fails to load. To run it locally, serve the folder over HTTP instead, for example:
 ```bash
 python -m http.server
 ```
