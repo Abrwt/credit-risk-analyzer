@@ -15,6 +15,8 @@ On the sample book: **~₹9.7 cr loss provision, and 21 of 175 customers served 
 - Shows KPI tiles, a risk-tier chart, receivables ageing, an IFRS 9 / Ind AS 109 provision matrix, and a clickable risk-by-margin grid that filters a priority table.
 - Recomputes live as you move the analysis date, change model assumptions (LGD, cost of capital, provision rates), or upload your own file.
 
+![Follow the money: one customer's gross profit stepping down through transport, handling, packaging, storage and carrying cost to a negative true margin](story.png)
+
 ## Use it
 Open the **live demo** above. It loads with the sample book already analysed, so you land on a working dashboard with no clicks needed.
 
