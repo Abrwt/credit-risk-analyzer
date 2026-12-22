@@ -254,6 +254,7 @@
   .axlabel{font-family:var(--mono);font-size:11px;color:var(--ink3);text-align:center;margin-top:9px}
   #lossnote{margin-top:12px}#lossnote:empty{display:none}
   .lossbtn{font-family:var(--mono);font-size:11px;border:1px solid var(--crit);color:var(--crit);background:rgba(220,60,61,.07);border-radius:8px;padding:7px 11px;cursor:pointer;width:100%;text-align:left}
+  .lossexp{font-size:12px;color:var(--ink3);margin-bottom:8px}
   .lossbtn:hover{background:rgba(220,60,61,.14)}
   .lossbtn.sel{background:var(--crit);color:#fff}
   .tpanel{padding:18px 18px;margin-top:12px;background:var(--surface);border:1px solid var(--rule);border-radius:12px}
@@ -587,7 +588,7 @@ function render(res){
       bindTip(cell,"<b>"+rk+" risk · "+vk+" margin</b><br>"+n+" customer"+(n===1?"":"s")+" · "+act+"<br><span style='opacity:.7'>click to filter the table</span>");cm.appendChild(cell);});});
   cm.appendChild(el("div","mcap","↑ Risk tier"));
   var lossN=res.rows.filter(function(r){return r.tm<0;}).length,ln=document.getElementById("lossnote");
-  if(ln){if(lossN>0){ln.innerHTML="<button type='button' class='lossbtn"+((curFilter&&curFilter.loss)?" sel":"")+"'>"+lossN+" at an outright loss · Renegotiate or exit</button>";ln.firstChild.onclick=function(){setLossFilter();};}else ln.innerHTML="";}
+  if(ln){if(lossN>0){ln.innerHTML="<div class='lossexp'>The grid covers the other "+(res.rows.length-lossN)+" of "+res.rows.length+" customers. The "+lossN+" loss-making customer"+(lossN===1?" is":"s are")+" shown separately below.</div><button type='button' class='lossbtn"+((curFilter&&curFilter.loss)?" sel":"")+"'>"+lossN+" at an outright loss · Renegotiate or exit</button>";ln.querySelector(".lossbtn").onclick=function(){setLossFilter();};}else ln.innerHTML="";}
   buildPriorityTable(res);
   var rates=PROV;
   var blab={"Current":"Current (not yet due)","1-30":"1-30 days","31-60":"31-60 days","61-90":"61-90 days","90+":"90+ days"};
