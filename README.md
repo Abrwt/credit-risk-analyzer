@@ -4,7 +4,7 @@ Distribution runs on thin margins and credit, yet most systems show headline sal
 
 **Live demo → https://abrwt.github.io/credit-risk-analyzer/**
 
-![Dashboard](screenshot.png)
+![Dashboard](dashboard.png)
 
 On the sample book: **~₹9.7 cr loss provision, and 21 of 175 customers served at a thin or negative true margin.**
 
