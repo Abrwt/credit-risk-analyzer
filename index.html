@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Credit Risk Analyzer</title>
+<meta name="author" content="Abhishek Rawat">
+<meta name="description" content="Scores each customer's credit risk and true cost-to-serve from an invoice ledger. Built by Abhishek Rawat.">
+<meta property="og:title" content="Credit Risk Analyzer">
+<meta property="og:description" content="Credit risk and cost-to-serve for distributors, from an ordinary invoice ledger.">
+<meta name="claude:search" content="An editorial, in-browser tool for distributors and traders. Drop in an invoice ledger and it scores each customer's credit risk and true cost-to-serve, then shows KPI tiles, a risk-tier chart, receivables ageing, a risk-by-margin matrix and a priority table. Hover any term for a plain-language definition. Sections explain why it exists, how it helps, the logic it uses and its limits. Also called a receivables analyzer or credit-risk dashboard; runs entirely client-side.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* Editorial "receivables ledger": Fraunces serif headlines, IBM Plex Mono labels, system body. Paper+ink+one ink-blue accent. Numbered index sections, hairline rules. */
+  :root{
+    color-scheme:light;
+    --paper:#f5f4ef; --surface:#ffffff; --ink:#191813; --ink2:#6c6a61; --ink3:#9a988d;
+    --rule:#e4e2d8; --rule2:#d7d4c8; --accent:#1c3f91; --accent-soft:#e9edf7;
+    --good:#0aac23; --warn:#fbb315; --serious:#f18a59; --crit:#dc3c3d;
+    --q1:#84b9f3; --q2:#519ced; --q3:#2370cd; --q4:#1b3f91;
+    --grid:#ece9df; --plane:#f5f4ef;
+    --serif:"Fraunces",Georgia,"Times New Roman",serif;
+    --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    --prose:720px; --wide:1160px;
+  }
+  @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+    color-scheme:dark;
+    --paper:#111113; --surface:#1a1a1d; --ink:#edece6; --ink2:#a3a199; --ink3:#73716a;
+    --rule:#2a2a2d; --rule2:#38373b; --accent:#7ea2ef; --accent-soft:#1a2238;
+    --q1:#2f68b5; --q2:#3f86d6; --q3:#5a9bea; --q4:#84b9f3;
+    --grid:#262629; --plane:#111113;
+  }}
+  :root[data-theme="dark"]{
+    color-scheme:dark;
+    --paper:#111113; --surface:#1a1a1d; --ink:#edece6; --ink2:#a3a199; --ink3:#73716a;
+    --rule:#2a2a2d; --rule2:#38373b; --accent:#7ea2ef; --accent-soft:#1a2238;
+    --q1:#2f68b5; --q2:#3f86d6; --q3:#5a9bea; --q4:#84b9f3; --grid:#262629; --plane:#111113;
+  }
+  *{box-sizing:border-box}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+  html,body{margin:0}
+  body{background:var(--paper);color:var(--ink);font-family:var(--sans);line-height:1.6;-webkit-font-smoothing:antialiased;font-size:16px}
+  .prose{max-width:var(--prose);margin:0 auto;padding:0 20px}
+  .wide{max-width:var(--wide);margin:0 auto;padding:0 20px}
+  h1,h2,h3{margin:0;font-family:var(--serif);font-weight:500;letter-spacing:-0.01em;text-wrap:balance;line-height:1.1}
+  a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+  .mono{font-family:var(--mono)}
+  /* numbered section header */
+  .sec{padding:64px 0 10px}
+  .ix{font-family:var(--mono);font-size:12.5px;letter-spacing:.06em;color:var(--accent);margin-bottom:18px;text-transform:uppercase}
+  .sec h2{font-size:clamp(28px,4.4vw,40px);margin-bottom:18px}
+  .lede{font-size:clamp(17px,2.2vw,19px);color:var(--ink);max-width:62ch}
+  .body p{color:var(--ink2);max-width:64ch;margin:0 0 15px}
+  .body p strong{color:var(--ink);font-weight:600}
+  .rule{border:0;border-top:1px solid var(--rule);margin:0}
+  /* glossary term */
+  .gl{border-bottom:1.5px dotted var(--accent);cursor:help;color:inherit}
+  .gl:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
+  #gloss{position:fixed;z-index:60;max-width:300px;background:var(--surface);color:var(--ink);border:1px solid var(--rule2);
+         border-radius:10px;padding:12px 14px;box-shadow:0 10px 34px rgba(0,0,0,.14);opacity:0;transform:translateY(4px);
+         transition:opacity .12s,transform .12s;pointer-events:none;font-size:13.5px;line-height:1.5}
+  #gloss.on{opacity:1;transform:translateY(0)}
+  #gloss .t{font-family:var(--mono);font-size:12px;letter-spacing:.03em;color:var(--accent);text-transform:uppercase;margin-bottom:5px}
+</style>
+</head>
+<body>
+
+<!-- ===== TOPBAR ===== -->
+<style>
+  .top{position:sticky;top:0;z-index:40;background:color-mix(in srgb,var(--paper) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--rule)}
+  .top .wide{display:flex;align-items:center;justify-content:space-between;height:56px}
+  .brand{font-family:var(--mono);font-size:13px;letter-spacing:.02em;font-weight:600}
+  .brand .sq{display:inline-block;width:9px;height:9px;background:var(--accent);margin-right:8px;transform:translateY(0px)}
+  .topnav{display:flex;gap:22px;font-family:var(--mono);font-size:12.5px}
+  .topnav a{color:var(--ink2);border:0}.topnav a:hover{color:var(--ink)}
+  @media(max-width:620px){.top .wide{height:auto;flex-direction:column;align-items:flex-start;gap:7px;padding-top:9px;padding-bottom:9px}.topnav{gap:14px;font-size:11px;flex-wrap:wrap}}
+</style>
+<div class="top"><div class="wide">
+  <div class="brand"><span class="sq"></span>CREDIT · RISK · LEDGER</div>
+  <nav class="topnav">
+    <a href="#tool">01 / Analysis</a><a href="#why">02 / Why</a><a href="#does">03 / What</a><a href="#how">04 / How</a><a href="#limits">05 / Limits</a>
+  </nav>
+</div></div>
+
+<!-- ===== HERO ===== -->
+<style>
+  .hero{padding:84px 0 40px}
+  .hero .ey{font-family:var(--mono);font-size:13px;letter-spacing:.08em;color:var(--accent);text-transform:uppercase;margin-bottom:26px}
+  .hero h1{font-size:clamp(40px,8vw,74px);font-weight:500;line-height:1.02;letter-spacing:-0.025em;margin-bottom:26px}
+  .hero h1 em{font-style:italic;color:var(--accent)}
+  .hero .sub{font-size:clamp(18px,2.6vw,21px);color:var(--ink2);max-width:60ch}
+  .hero .cue{margin-top:40px;font-family:var(--mono);font-size:12.5px;color:var(--ink3);letter-spacing:.04em;display:flex;align-items:center;gap:10px}
+  .hero .cue a{color:var(--ink2);border:0}
+</style>
+<header class="hero"><div class="prose">
+  <div class="ey">Credit risk × cost-to-serve · for distributors &amp; traders</div>
+  <h1>The money a distributor can't <em>see</em>.</h1>
+  <p class="sub">A business turning over ₹500 crore can be quietly losing crores to customers who don't pay, and serving accounts that cost more than they earn. This reads an ordinary invoice ledger and makes both visible.</p>
+</div></header>
+
+<!-- ===== 01 WHY ===== -->
+<style>
+  .receipt{font-family:var(--mono);font-size:13.5px;background:var(--surface);border:1px solid var(--rule2);border-radius:12px;
+           padding:20px 22px;margin:28px 0 6px;max-width:460px}
+  .receipt .rh{color:var(--ink3);text-transform:uppercase;letter-spacing:.06em;font-size:11px;border-bottom:1px dashed var(--rule2);padding-bottom:10px;margin-bottom:12px}
+  .receipt .li{display:flex;justify-content:space-between;gap:16px;padding:5px 0;color:var(--ink2)}
+  .receipt .li b{color:var(--ink);font-weight:600}
+  .receipt .tot{display:flex;justify-content:space-between;border-top:1px solid var(--rule2);margin-top:10px;padding-top:11px;color:var(--ink);font-weight:600}
+  .receipt .tot .v{color:var(--crit)}
+  .cap{font-size:12.5px;color:var(--ink3);margin-top:8px;font-family:var(--mono)}
+</style>
+<!-- ===== 03 THE TOOL ===== -->
+<style>
+  .toolhead{padding:60px 0 8px}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:22px}
+  .btn{appearance:none;font-family:var(--mono);font-size:13px;border:1px solid var(--rule2);background:var(--surface);color:var(--ink);
+       padding:9px 14px;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:7px}
+  .btn:hover{border-color:var(--accent);color:var(--accent)}
+  .btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .btn.primary:hover{color:#fff;filter:brightness(1.07)}
+  .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  input[type=file]{display:none}
+  .datefield{display:inline-flex;align-items:center;gap:8px;color:var(--ink2);font-family:var(--mono);font-size:12.5px;margin-left:auto}
+  .datefield input{font-family:var(--mono);padding:7px 9px;border-radius:7px;border:1px solid var(--rule2);background:var(--surface);color:var(--ink)}
+  .note{display:flex;gap:9px;align-items:flex-start;margin-top:16px;padding:11px 14px;border-radius:9px;background:var(--accent-soft);
+        color:var(--ink);font-size:13px;border:1px solid var(--rule2)}
+  .note b{font-weight:650}
+  #fmtpanel{display:none;margin-top:16px;padding:16px 18px;background:var(--surface);border:1px solid var(--rule2);border-radius:12px}
+  #fmtpanel.open{display:block}
+  #assumepanel{display:none;margin-top:16px;padding:16px 18px;background:var(--surface);border:1px solid var(--rule2);border-radius:12px}
+  #assumepanel.open{display:block}
+  #assumepanel h3{font-family:var(--sans);font-size:15px;margin-bottom:6px;font-weight:650}
+  #assumepanel p{color:var(--ink2);font-size:13px;margin:0 0 12px;max-width:68ch}
+  .agrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+  .agrid label{display:flex;flex-direction:column;font-family:var(--mono);font-size:12px;color:var(--ink);gap:2px}
+  .agrid label span{color:var(--ink3);font-size:10px;letter-spacing:.03em;text-transform:uppercase}
+  .agrid input{font-family:var(--mono);font-size:13px;padding:6px 8px;border-radius:7px;border:1px solid var(--rule2);background:var(--paper);color:var(--ink);width:88px;margin-top:3px}
+  .agrid input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  #fmtpanel h3{font-family:var(--sans);font-size:15px;margin-bottom:6px;font-weight:650}
+  #fmtpanel p{color:var(--ink2);font-size:13px;margin:0 0 12px}
+  .cols{overflow-x:auto}.cols table{border-collapse:collapse;font-family:var(--mono);font-size:12.5px;min-width:540px;width:100%}
+  .cols th,.cols td{text-align:left;padding:7px 12px;border-bottom:1px solid var(--grid);white-space:nowrap}
+  .cols th{color:var(--ink3);font-weight:500}.cols code{color:var(--accent)}
+  .fmtfoot{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;align-items:center;font-family:var(--mono);font-size:12.5px;color:var(--ink3)}
+  @media(max-width:560px){.datefield{margin-left:0;width:100%}}
+</style>
+<hr class="rule">
+<section class="toolhead" id="tool"><div class="wide">
+  <div class="ix">01 / The analysis</div>
+  <h2 style="font-size:clamp(28px,4.4vw,40px)">Run a book.</h2>
+  <p class="lede" style="margin-top:16px;color:var(--ink2)">Load the sample, or drop in your own ledger. Nothing is uploaded anywhere, the whole analysis runs inside this page, on your device.</p>
+  <div class="controls">
+    <label class="btn primary" for="file" tabindex="0">↑ Upload invoice file (.xlsx / .csv)</label>
+    <input id="file" type="file" accept=".xlsx,.xls,.csv">
+    <button class="btn" id="sample">Load sample book</button>
+    <button class="btn" id="fmt">Expected format</button>
+    <button class="btn" id="assumeBtn">Adjust assumptions</button>
+    <span class="datefield">Analysis date <input type="date" id="asof" value="2026-10-12"></span>
+  </div>
+  <div class="note"><span>●</span><div><b>Representative data.</b> The sample models a mid-size chemical distributor (about ₹500 cr revenue across ~175 customers) built on industry benchmarks. It is not any real company's records.</div></div>
+  <div id="assumepanel">
+    <h3>Model assumptions</h3>
+    <p>Everything the model rests on, in your hands. Change a value and every number on the page recomputes. These are placeholders a real deployment replaces with the firm's own figures.</p>
+    <div class="agrid">
+      <label>LGD (%) <span>loss given default</span><input type="number" id="a_lgd" value="40" min="0" max="100" step="1"></label>
+      <label>Default gross margin (%) <span>when no margin column</span><input type="number" id="a_gm" value="15" min="0" max="100" step="0.5"></label>
+      <label>Cost of capital (%) <span>carrying cost p.a.</span><input type="number" id="a_int" value="12" min="0" max="100" step="0.5"></label>
+    </div>
+    <h3 style="margin-top:18px">Provision loss rates (%)</h3>
+    <p>The expected-loss rate booked against each ageing band. These drive the IFRS 9 provision matrix; rising with age, calibrated from your own default history.</p>
+    <div class="agrid">
+      <label>Current <span>not yet due</span><input type="number" id="p_cur" value="2" min="0" max="100" step="0.5"></label>
+      <label>1-30 days<input type="number" id="p_1" value="5" min="0" max="100" step="0.5"></label>
+      <label>31-60 days<input type="number" id="p_2" value="15" min="0" max="100" step="0.5"></label>
+      <label>61-90 days<input type="number" id="p_3" value="30" min="0" max="100" step="0.5"></label>
+      <label>90+ days<input type="number" id="p_4" value="60" min="0" max="100" step="0.5"></label>
+    </div>
+  </div>
+  <div id="fmtpanel">
+    <h3>Upload format</h3>
+    <p>One row per invoice, with these headers (order does not matter). Leave <b>Payment Date</b> blank for an unpaid invoice.</p>
+    <div class="cols"><table>
+      <thead><tr><th>Column</th><th>Example</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td><code>Customer ID</code></td><td>C001</td><td>Groups invoices by customer</td></tr>
+        <tr><td><code>Customer Name</code></td><td>Anmol Industries</td><td>Shown in the table</td></tr>
+        <tr><td><code>Invoice No</code></td><td>INV1741</td><td>Any unique label</td></tr>
+        <tr><td><code>Invoice Date</code></td><td>2026-01-07</td><td>When it was raised</td></tr>
+        <tr><td><code>Credit Terms (days)</code></td><td>30</td><td>Agreed days to pay</td></tr>
+        <tr><td><code>Payment Date</code></td><td>2026-02-09</td><td>Blank = still unpaid</td></tr>
+        <tr><td><code>Invoice Amount</code></td><td>101000</td><td>In ₹</td></tr>
+        <tr><td><code>Qty / Weight</code></td><td>31</td><td>Units or kg (cost-to-serve)</td></tr>
+        <tr><td><code>Delivery Zone</code></td><td>National</td><td>Local / Regional / National</td></tr>
+        <tr><td><code>Gross Margin %</code> <span style="color:var(--ink3)">(optional)</span></td><td>0.15</td><td>Per-invoice margin; blank = assume 15%</td></tr>
+      </tbody>
+    </table></div>
+    <div class="fmtfoot"><button class="btn" id="copyhdr">Copy header row</button><span id="copymsg"></span><span>The sample file doubles as a template.</span></div>
+  </div>
+</div></section>
+
+<!-- KPI tiles -->
+<style>
+  .tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:12px;overflow:hidden;margin-top:26px}
+  @media(max-width:900px){.tiles{grid-template-columns:repeat(3,1fr)}}
+  @media(max-width:520px){.tiles{grid-template-columns:repeat(2,1fr)}}
+  .tile{background:var(--surface);padding:16px 16px}
+  .tile .lab{font-family:var(--mono);font-size:11px;color:var(--ink3);font-weight:500;text-transform:uppercase;letter-spacing:.04em}
+  .tile .val{font-family:var(--serif);font-size:clamp(22px,2.6vw,30px);font-weight:500;margin-top:9px;letter-spacing:-0.02em}
+  .tile .meta{font-size:11.5px;color:var(--ink2);margin-top:4px}
+  .tile .val.bad{color:var(--crit)} .tile .val.warnc{color:#b07600}
+  :root:not([data-theme="light"]) .tile .val.warnc,:root[data-theme="dark"] .tile .val.warnc{color:#e4b24a}
+  #summary{margin:0 2px 20px;font-size:15.5px;line-height:1.6;color:var(--ink2);max-width:92ch;
+           padding-left:14px;border-left:2px solid var(--accent)}
+  #summary:empty{display:none}
+  #summary b{color:var(--ink);font-weight:600}
+  #summary .t{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--accent);display:block;margin-bottom:4px}
+</style>
+<div class="wide"><p id="summary"></p><section class="tiles" id="tiles"></section></div>
+
+<!-- charts -->
+<style>
+  .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px}
+  @media(max-width:860px){.grid3{grid-template-columns:1fr}}
+  .panel{padding:18px 18px;background:var(--surface);border:1px solid var(--rule);border-radius:12px}
+  .panel h3{font-family:var(--sans);font-size:14px;margin-bottom:2px;font-weight:650}
+  .panel .psub{font-size:12px;color:var(--ink2);margin-bottom:15px}
+  .bars{display:flex;flex-direction:column;gap:11px}
+  .barrow{display:grid;grid-template-columns:66px 1fr;align-items:center;gap:10px}
+  .barrow .k{font-family:var(--mono);font-size:12px;color:var(--ink2);display:flex;align-items:center;gap:6px}
+  .dot{width:9px;height:9px;border-radius:2px;flex:none}
+  .track{position:relative;height:26px;background:var(--plane);border-radius:6px;overflow:hidden}
+  .fill{position:absolute;inset:0 auto 0 0;border-radius:6px 4px 4px 6px;min-width:3px;display:flex;align-items:center;justify-content:flex-end;
+        padding-right:8px;color:#fff;font-family:var(--mono);font-size:11.5px;font-weight:500}
+  .fill.dark{color:#0b0b0b}
+  .outlabel{position:absolute;top:0;height:100%;display:flex;align-items:center;font-family:var(--mono);font-size:11.5px;color:var(--ink);padding-left:7px;white-space:nowrap}
+  .matrix{display:grid;grid-template-columns:auto 1fr 1fr 1fr;gap:5px;font-size:12px}
+  .mh{font-family:var(--mono);color:var(--ink3);display:flex;align-items:center;justify-content:center;padding:4px 0;font-size:11px}
+  .mrh{font-family:var(--mono);color:var(--ink2);display:flex;align-items:center;justify-content:flex-end;padding-right:9px;gap:6px;font-size:11px}
+  .cell{aspect-ratio:1.9/1;border-radius:7px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--ink);border:1px solid var(--rule);cursor:pointer;transition:filter .12s,outline-color .12s}
+  .cell .cn{font-family:var(--serif);font-weight:500;font-size:16px;line-height:1}
+  .cell .ca{font-family:var(--mono);font-size:8.5px;letter-spacing:.02em;text-transform:uppercase;opacity:.72;line-height:1.1;margin-top:3px}
+  .cell:hover{filter:brightness(1.05)}
+  .cell.sel{outline:2px solid var(--accent);outline-offset:1px}
+  .cell:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  .mcap{grid-column:2/5;text-align:center;color:var(--ink3);font-family:var(--mono);font-size:11px;margin-top:3px}
+  .axlabel{font-family:var(--mono);font-size:11px;color:var(--ink3);text-align:center;margin-top:9px}
+  #lossnote{margin-top:12px}#lossnote:empty{display:none}
+  .lossbtn{font-family:var(--mono);font-size:11px;border:1px solid var(--crit);color:var(--crit);background:rgba(220,60,61,.07);border-radius:8px;padding:7px 11px;cursor:pointer;width:100%;text-align:left}
+  .lossbtn:hover{background:rgba(220,60,61,.14)}
+  .lossbtn.sel{background:var(--crit);color:#fff}
+  .tpanel{padding:18px 18px;margin-top:12px;background:var(--surface);border:1px solid var(--rule);border-radius:12px}
+  .tpanel h3{font-family:var(--sans);font-size:14px;margin-bottom:2px;font-weight:650}
+  .tpanel .psub{font-size:12px;color:var(--ink2);margin-bottom:13px}
+  .tscroll{overflow-x:auto}
+  table.data{border-collapse:collapse;width:100%;font-size:13px;min-width:760px}
+  table.data td.neg{color:var(--crit)}
+  table.data th,table.data td{padding:9px 12px;border-bottom:1px solid var(--grid);text-align:left;white-space:nowrap}
+  table.data th{font-family:var(--mono);color:var(--ink3);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.03em}
+  table.data td.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+  table.data tfoot td{border-top:2px solid var(--rule2);border-bottom:none;font-weight:600;color:var(--ink)}
+  .chip{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;font-family:var(--mono);font-size:11px;font-weight:500}
+  .chip.High{background:rgba(220,60,61,.14);color:#c0282a} .chip.Medium{background:rgba(251,179,21,.18);color:#926600} .chip.Low{background:rgba(10,172,35,.14);color:#0a7d1c}
+  :root:not([data-theme="light"]) .chip.High,:root[data-theme="dark"] .chip.High{color:#ff8a8b}
+  :root:not([data-theme="light"]) .chip.Medium,:root[data-theme="dark"] .chip.Medium{color:#f5c04d}
+  :root:not([data-theme="light"]) .chip.Low,:root[data-theme="dark"] .chip.Low{color:#53c556}
+</style>
+<div class="wide">
+  <section class="grid3">
+    <div class="panel"><h3>Customers by risk tier</h3><div class="psub">How many customers are low, medium, or high <span class="gl" tabindex="0" data-term="risk tier" data-def="A plain band, Low, Medium, or High, based on the risk score.">risk</span></div><div class="bars" id="c-tier"></div></div>
+    <div class="panel"><h3>Receivables by ageing</h3><div class="psub">Money owed to you, grouped by how late it is</div><div class="bars" id="c-age"></div></div>
+    <div class="panel"><h3>Risk × margin</h3><div class="psub">How risky each customer is vs the margin rate they run</div><div class="matrix" id="c-matrix"></div><div class="axlabel">Margin tier →</div><div id="lossnote"></div></div>
+  </section>
+  <section class="tpanel">
+    <h3>Priority customers</h3><div class="psub">The customers most likely to cost you money, worst first. Click a cell in the risk × margin grid to filter<span id="ptfilter"></span></div>
+    <div class="tscroll"><table class="data" id="ptable"></table></div>
+  </section>
+  <section class="tpanel" id="provsec">
+    <h3>Expected credit loss, the accounting way</h3>
+    <div class="psub">The <span class="gl" tabindex="0" data-term="IFRS 9 / Ind AS 109" data-def="The accounting rules for setting aside expected credit losses on money owed. Ind AS 109 is India's version of IFRS 9, used in audited and RBI reporting.">IFRS 9 / Ind AS 109</span> <span class="gl" tabindex="0" data-term="provision matrix" data-def="A table that gives each ageing band a loss rate and multiplies it by the money sitting there, to book a bad-debt provision.">provision matrix</span> that finance and audit actually book</div>
+    <p style="font-size:14px;color:var(--ink2);max-width:66ch;margin:0 0 14px">Auditors don't think in per-customer scores. They set aside a provision for doubtful debts using a loss rate for each ageing band, rising with age. This turns the very same receivables into that matrix.</p>
+    <div class="tscroll"><table class="data" id="provmatrix"></table></div>
+    <p style="font-size:12.5px;color:var(--ink3);margin-top:12px;max-width:70ch">Loss rates are illustrative and rise with age; a real firm calibrates them from its own default history. This ageing-based provision is a different lens from the customer-level <span class="gl" tabindex="0" data-term="expected loss" data-def="PD × EAD × LGD, the realistic bad-debt loss from the customer score.">expected loss</span> tile above: the matrix weights by how old each rupee is, the score by who owes it. They land in the same ballpark by two different routes.</p>
+  </section>
+</div>
+
+<hr class="rule">
+<section class="sec" id="why"><div class="prose">
+  <div class="ix">02 / Why this exists</div>
+  <h2>Two decisions decide whether a distributor makes money. Most make them blind.</h2>
+  <div class="body" style="margin-top:22px">
+    <p>Distribution and trading run on thin margins and a lot of trust. Goods go out on <span class="gl" tabindex="0" data-term="credit terms" data-def="An agreement to pay later, here, typically 30 days after the invoice.">30-day terms</span>, and the two questions that actually govern the profit never get a straight answer: <strong>who should we extend credit to</strong>, and <strong>who is actually profitable to serve?</strong></p>
+    <p>Your ERP prints headline sales, a headline margin, and an ageing report of who owes what. What it does not do is score a customer's <span class="gl" tabindex="0" data-term="credit risk" data-def="The chance a customer doesn't pay what they owe.">credit risk</span>, reveal the <span class="gl" tabindex="0" data-term="true margin" data-def="Gross margin minus the full cost of serving a customer, what the account actually leaves you with.">true margin</span> after the cost of serving an account, or stop <span class="gl" tabindex="0" data-term="payment terms" data-def="The agreed days a customer has to pay (here, 30). When customers routinely blow past it, cash stays stuck longer.">payment terms</span> quietly stretching from 30 days to 60 and beyond. The loss is real, it is just invisible. You find out a customer was bad on the day they stop paying.</p>
+  </div>
+  <div class="receipt">
+    <div class="rh">What your ERP won't show</div>
+    <div class="li"><span>A credit-risk score per customer</span><b>not computed</b></div>
+    <div class="li"><span>Loss provision on what's owed now</span><b id="rcv-prov">~₹9.7 cr</b></div>
+    <div class="li"><span>Customers at thin or negative margin</span><b id="rcv-thin">21 of 175</b></div>
+    <div class="tot"><span>True margin, per customer</span><span class="v">not shown</span></div>
+  </div>
+  <div class="cap">Figures from the book above, recomputed live as the date, assumptions or file change.</div>
+</div></section>
+
+<!-- ===== 02 WHAT IT DOES ===== -->
+<style>
+  .feats{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:12px;overflow:hidden;margin-top:26px}
+  @media(max-width:620px){.feats{grid-template-columns:1fr}}
+  .feat{background:var(--surface);padding:22px 22px}
+  .feat .n{font-family:var(--mono);font-size:12px;color:var(--accent);margin-bottom:10px}
+  .feat h3{font-family:var(--sans);font-size:16px;font-weight:650;margin-bottom:7px}
+  .feat p{font-size:14px;color:var(--ink2);margin:0}
+</style>
+<hr class="rule">
+<section class="sec" id="does"><div class="prose">
+  <div class="ix">03 / What it does</div>
+  <h2>It turns an invoice ledger into decisions.</h2>
+  <p class="lede" style="margin-top:20px;color:var(--ink2)">Any distributor or trader who sells on credit can drop in the file they already have, one row per invoice, and get back a view of their whole customer book in seconds.</p>
+  <div class="feats">
+    <div class="feat"><div class="n">001 / Score</div><h3>Credit risk per customer</h3><p>From payment history and <span class="gl" tabindex="0" data-term="ageing" data-def="Sorting unpaid money by how long it is past due, 1-30, 31-60, 61-90, 90+ days. The older it gets, the less likely you collect it.">ageing</span>, a 0–100 risk score, a <span class="gl" tabindex="0" data-term="PD" data-def="Probability of Default, how likely a customer is to not pay, as a percentage.">default probability</span>, and an <span class="gl" tabindex="0" data-term="expected loss" data-def="PD × EAD × LGD, the money you should realistically expect to lose to bad debt.">expected loss</span>.</p></div>
+    <div class="feat"><div class="n">002 / Reveal</div><h3>True cost-to-serve</h3><p>Transport, handling, packaging, storage and the <span class="gl" tabindex="0" data-term="carrying cost" data-def="The interest cost of money locked up in an unpaid invoice while you wait to be paid.">carrying cost</span> of unpaid invoices, netted off margin, so you see who really earns their keep.</p></div>
+    <div class="feat"><div class="n">003 / Rank</div><h3>Where to act first</h3><p>Every customer lands on a risk × margin grid with a plain recommendation: grow, monitor, manage, or <span class="gl" tabindex="0" data-term="demarket" data-def="Gently steer away a customer who costs more than they are worth, tighten terms or stop chasing their business.">demarket</span>.</p></div>
+    <div class="feat"><div class="n">004 / Watch</div><h3>A living book</h3><p>Move the analysis date and the <span class="gl" tabindex="0" data-term="receivables" data-def="Money customers owe you for goods already delivered but not yet paid for.">receivables</span> age the way a real ledger does, risk rises as invoices sit unpaid.</p></div>
+  </div>
+</div></section>
+
+<!-- ===== 04 HOW IT WORKS ===== -->
+<style>
+  .steps{margin-top:26px;border-top:1px solid var(--rule)}
+  .step{display:grid;grid-template-columns:52px 1fr;gap:18px;padding:20px 0;border-bottom:1px solid var(--rule)}
+  .step .sn{font-family:var(--mono);font-size:13px;color:var(--accent)}
+  .step h3{font-family:var(--sans);font-size:16px;font-weight:650;margin-bottom:6px}
+  .step p{font-size:14px;color:var(--ink2);margin:0;max-width:60ch}
+  .formula{font-family:var(--mono);font-size:13.5px;background:var(--surface);border:1px solid var(--rule2);border-radius:10px;padding:16px 18px;margin:22px 0 6px;color:var(--ink);overflow-x:auto}
+  .formula .c{color:var(--ink3)}
+  .derive{margin-top:26px}
+  .derive .d{display:grid;grid-template-columns:150px 1fr;gap:14px;padding:11px 0;border-bottom:1px solid var(--rule);font-size:14px}
+  .derive .d .w{font-family:var(--mono);font-size:12.5px;color:var(--accent)}
+  .derive .d p{margin:0;color:var(--ink2)}
+  @media(max-width:560px){.derive .d{grid-template-columns:1fr;gap:3px}}
+</style>
+<hr class="rule">
+<section class="sec" id="how"><div class="prose">
+  <div class="ix">04 / How it works</div>
+  <h2>Transparent by design. No black box.</h2>
+  <p class="lede" style="margin-top:18px;color:var(--ink2)">Every number traces back to the ledger through arithmetic you can check. The model was prototyped in a spreadsheet, then ported to run here.</p>
+  <div class="steps">
+    <div class="step"><div class="sn">01</div><div><h3>Read the ledger</h3><p>One row per invoice: customer, dates, terms, amount, zone. Excel or CSV, parsed in the browser.</p></div></div>
+    <div class="step"><div class="sn">02</div><div><h3>Derive each invoice</h3><p>Due date, days late, whether it is still <span class="gl" tabindex="0" data-term="outstanding" data-def="Unpaid, money the customer still owes on that invoice.">outstanding</span>, which <span class="gl" tabindex="0" data-term="ageing bucket" data-def="Which past-due band an unpaid invoice falls in: 1-30, 31-60, 61-90, or 90+ days.">ageing bucket</span> it sits in, and the carrying cost of the cash tied up in it.</p></div></div>
+    <div class="step"><div class="sn">03</div><div><h3>Aggregate each customer</h3><p>Roll invoices up per customer: days to get paid, % paid late, ageing of unpaid money, then a 0–100 risk score, a default probability, an expected loss, and true margin after cost-to-serve.</p></div></div>
+    <div class="step"><div class="sn">04</div><div><h3>Roll up the portfolio</h3><p>Sum to the headline tiles, and group customers into the tier and risk × margin views.</p></div></div>
+  </div>
+
+  <div class="formula">
+    <span class="c"># the risk score (0–100), per customer</span><br>
+    score = lateness (paid late + still unpaid) &nbsp;+&nbsp; 45 × (ageing-weighted share of unpaid) &nbsp;+&nbsp; 30 × (share of unpaid that is 90+)<br><br>
+    <span class="c"># probability of default steps off the score</span><br>
+    PD = 5% · 15% · 30% · 50% · 70% &nbsp;<span class="c">(as the score crosses 20 / 40 / 60 / 80)</span><br><br>
+    <span class="c"># and the expected loss</span><br>
+    <span class="gl" tabindex="0" data-term="expected loss" data-def="PD × EAD × LGD, what you expect to lose to bad debt.">Expected loss</span> = PD × <span class="gl" tabindex="0" data-term="EAD" data-def="Exposure at Default, how much is at stake, here the unpaid balance.">EAD</span> × <span class="gl" tabindex="0" data-term="LGD" data-def="Loss Given Default, the share you lose if they default and cannot recover. 40% by default; adjustable in Adjust assumptions.">LGD</span> &nbsp;=&nbsp; PD × unpaid balance × LGD
+  </div>
+  <p class="cap" style="font-family:var(--mono);color:var(--ink3);font-size:12.5px">The score leans hardest on <em>old unpaid money</em>: a late payer who still clears their dues scores far lower than one letting invoices rot past 90 days.</p>
+
+  <div class="derive">
+    <h3 style="font-family:var(--sans);font-size:16px;font-weight:650;margin-bottom:6px">How each visual is derived</h3>
+    <div class="d"><div class="w">KPI tiles</div><p>Portfolio sums (revenue, outstanding, overdue, expected loss) plus average days to get paid and <span class="gl" tabindex="0" data-term="true margin" data-def="Gross margin minus full cost-to-serve, across the book.">blended true margin</span>.</p></div>
+    <div class="d"><div class="w">Risk tier bars</div><p>Count of customers whose score lands Low (&lt;40), Medium (40–60) or High (60+). The cuts sit on the default-probability step boundaries (40 and 60), so a tier edge never falls in the middle of a PD step.</p></div>
+    <div class="d"><div class="w">Ageing bars</div><p>Unpaid balances summed into the 1-30 / 31-60 / 61-90 / 90+ buckets by how far past due each invoice is on the analysis date.</p></div>
+    <div class="d"><div class="w">Risk × margin</div><p>Each customer placed by risk tier against their true-margin rate (margin tier, vs the book's 33rd / 66th percentiles). The recommendation reads off this grid, so the margin rate drives it, not revenue or size. A thin-margin account is never told to grow, however big, and a small account on a healthy margin is never told to fix it.</p></div>
+    <div class="d"><div class="w">Priority table</div><p>Customers sorted by expected loss: the biggest expected losses, where terms and collection effort pay back first.</p></div>
+  </div>
+</div></section>
+
+<!-- ===== 05 LIMITS ===== -->
+<style>
+  .limits{margin-top:24px;counter-reset:lm}
+  .lim{padding:16px 0;border-top:1px solid var(--rule);display:grid;grid-template-columns:40px 1fr;gap:14px}
+  .lim::before{counter-increment:lm;content:"L." counter(lm,decimal-leading-zero);font-family:var(--mono);font-size:12px;color:var(--accent)}
+  .lim h3{font-family:var(--sans);font-size:15px;font-weight:650;margin-bottom:5px}
+  .lim p{font-size:14px;color:var(--ink2);margin:0;max-width:62ch}
+</style>
+<hr class="rule">
+<section class="sec" id="limits"><div class="prose">
+  <div class="ix">05 / The limits</div>
+  <h2>What it is not.</h2>
+  <p class="lede" style="margin-top:18px;color:var(--ink2)">An honest tool states its own edges. This is a decision aid, not an oracle.</p>
+  <div class="limits">
+    <div class="lim"><div><h3>The data here is representative</h3><p>The sample is synthetic, calibrated to public industry benchmarks: realistic in shape, but not any real company's book. Because it is generated, it can only surface what was built into it. Load real invoices to get real answers.</p></div></div>
+    <div class="lim"><div><h3>The assumptions are defaults, not truth</h3><p>Cost of capital (12%), LGD (40%) and the provision loss rates are placeholders you can change in <b>Adjust assumptions</b> at the top, and the page recomputes on the spot. Margin is read per invoice from an optional column; without it, a flat 15% is assumed.</p></div></div>
+    <div class="lim"><div><h3>Discounts, not logistics, usually sink a customer</h3><p>An account turns unprofitable mostly through price, not transport. With a flat margin, true margin shifts only with cost-to-serve and understates the damage a deep-discount customer does. Feed in a real per-invoice margin to see the full picture.</p></div></div>
+    <div class="lim"><div><h3>The score is a transparent heuristic</h3><p>It is calibrated judgement from payment behaviour and ageing, not a model back-tested against customers who actually defaulted. It ranks and flags; it does not pretend to a bank's precision.</p></div></div>
+    <div class="lim"><div><h3>It is a single snapshot</h3><p>It reads one point in time and known payment history. It does not model seasonality, a sudden industry shock, or outside intelligence on a customer. <span class="gl" tabindex="0" data-term="adverse selection" data-def="If you tighten terms or raise prices across the board, good customers leave first and risky ones stay, making the book worse.">Adverse selection</span> still needs a human.</p></div></div>
+    <div class="lim"><div><h3>Garbage in, garbage out</h3><p>The output is only as clean as the ledger. Wrong dates or missing payment records quietly distort every figure downstream.</p></div></div>
+    <div class="lim"><div><h3>It assumes a tidy ledger</h3><p>One payment date per invoice means no part-payments, credit notes or returns. A blank delivery zone now defaults to a mid (regional) cost rather than zero, so a missing field can't make a customer look falsely profitable.</p></div></div>
+    <div class="lim"><div><h3>It does not make the decision</h3><p>Nobody should be auto-approved or cut off by a number on a page. It sharpens the question; a person still answers it. Not financial advice.</p></div></div>
+  </div>
+</div></section>
+
+<hr class="rule">
+<footer style="padding:34px 0 60px"><div class="wide">
+  <div style="display:flex;flex-wrap:wrap;gap:16px 28px;justify-content:space-between;align-items:baseline">
+    <div>
+      <div style="font-family:var(--serif);font-size:19px;color:var(--ink);font-weight:500;letter-spacing:-0.01em">Abhishek Rawat</div>
+      <div style="font-family:var(--mono);font-size:12px;color:var(--ink3);margin-top:4px">© 2026 Abrwt. All rights reserved.</div>
+    </div>
+    <nav id="byline" style="font-family:var(--mono);font-size:12.5px;display:flex;flex-wrap:wrap;gap:20px;align-items:center">
+      <a href="https://github.com/Abrwt" target="_blank" rel="noopener">GitHub ↗</a>
+      <a href="https://www.linkedin.com/in/abhishek-r37" target="_blank" rel="noopener">LinkedIn ↗</a>
+    </nav>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;color:var(--ink3);font-family:var(--mono);font-size:12px;margin-top:22px;border-top:1px solid var(--rule);padding-top:18px">
+    <span>Representative data · benchmarked, not real</span>
+    <span>Runs entirely in your browser · no data leaves your device</span>
+  </div>
+</div></footer>
+
+<div id="gloss"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+"use strict";
+console.log("%cCredit Risk Analyzer · built by Abhishek Rawat","font:600 13px monospace;color:#1c3f91");
+var A={interest:0.12,lgd:0.40,gm:0.15,trL:500,trR:1500,trN:3500,handle:300,pack:10,stor:0.01,hold:1,hict:0.10};
+var PROV={"Current":0.02,"1-30":0.05,"31-60":0.15,"61-90":0.30,"90+":0.60};
+var DAY=86400000;
+function toDate(v){ if(v==null||v==="")return null; if(v instanceof Date)return isNaN(v)?null:v;
+  if(typeof v==="number"){var d=new Date(Date.UTC(1899,11,30)+v*DAY);return isNaN(d)?null:d;}
+  var s=String(v).trim();if(!s)return null;
+  var m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(m)return new Date(+m[1],+m[2]-1,+m[3]);
+  m=s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);if(m){var y=+m[3];if(y<100)y+=2000;return new Date(y,+m[2]-1,+m[1]);}
+  var d2=new Date(s);return isNaN(d2)?null:d2; }
+function num(v){if(v==null||v==="")return 0;var n=parseFloat(String(v).replace(/[₹,\s]/g,""));return isNaN(n)?0:n;}
+function daysB(a,b){return Math.round((a-b)/DAY);}
+function mean(a){return a.length?a.reduce(function(s,x){return s+x;},0)/a.length:0;}
+function pctile(s,p){var n=s.length;if(!n)return 0;if(n===1)return s[0];var k=(n-1)*p,f=Math.floor(k),c=Math.min(f+1,n-1);return s[f]+(s[c]-s[f])*(k-f);}
+function norm(s){return String(s||"").replace(/^\ufeff/,"").toLowerCase().replace(/\(₹\)/g,"").replace(/[^a-z0-9]/g,"");}
+var FIELDS={cid:["customerid","custid","clientid","customercode","custcode","accountid","partyid","customer","customername","clientname","partyname","party","account","client"],name:["customername","clientname","partyname","party","customer","name","account"],inv:["invoiceno","invoicenumber","invoiceid","billno","billnumber","invno","docno","voucherno"],idate:["invoicedate","billdate","date","docdate","invdate","voucherdate","issuedate"],terms:["credittermsdays","creditterms","terms","paymentterms","termdays","creditperiod"],pdate:["paymentdate","paiddate","paymentreceiveddate","receiptdate","settlementdate","datepaid"],amt:["invoiceamount","amount","amt","netamount","invoicevalue","value","totalamount","grandtotal","billamount","amountinr","total"],qty:["qtyweight","qty","quantity","weight","units","volume"],zone:["deliveryzone","zone","region","territory","area","location"],gm:["grossmargin","grossmarginpct","grossmarginpercent","margin","gmpct","marginpct"]};
+function mapRows(rows){
+  if(!rows.length)throw new Error("The file has no rows.");
+  var keys=Object.keys(rows[0]),map={};
+  Object.keys(FIELDS).forEach(function(f){for(var a=0;a<FIELDS[f].length;a++){for(var i=0;i<keys.length;i++){if(norm(keys[i])===FIELDS[f][a]){map[f]=keys[i];break;}}if(map[f])break;}});
+  ["cid","idate","amt"].forEach(function(n){if(!map[n]){var seen=keys.filter(function(k){return String(k).trim()!=="";}).join(", ")||"(none)";throw new Error("Couldn't find the required columns. The file's columns are: "+seen+". I need a Customer (ID or Name), an Invoice Date, and an Invoice Amount. Rename your headers to match the Expected format panel, and make sure they sit in the first row.");}});
+  var out=[];
+  rows.forEach(function(r){var cid=r[map.cid];if(cid==null||String(cid).trim()==="")return;var idate=toDate(r[map.idate]);if(!idate)return;
+    out.push({cid:String(cid).trim(),name:map.name?String(r[map.name]||"").trim():String(cid),inv:map.inv?r[map.inv]:"",idate:idate,
+      terms:map.terms?num(r[map.terms]):30,pdate:map.pdate?toDate(r[map.pdate]):null,amt:num(r[map.amt]),qty:map.qty?num(r[map.qty]):0,zone:map.zone?String(r[map.zone]||"").trim():"",gm:map.gm&&String(r[map.gm]).trim()!==""?num(r[map.gm]):null});});
+  if(!out.length)throw new Error("No valid invoice rows found.");return out;
+}
+function analyse(inv,asof){
+  var tr={local:A.trL,regional:A.trR,national:A.trN};
+  inv.forEach(function(x){var due=new Date(x.idate.getTime()+x.terms*DAY);x.due=due;var paid=!!x.pdate;
+    x.outst=paid?0:x.amt;x.late=paid?Math.max(0,daysB(x.pdate,due)):null;x.topay=paid?daysB(x.pdate,x.idate):null;
+    x.od=paid?null:Math.max(0,daysB(asof,due));
+    if(paid)x.bucket="Paid";else{var dd=daysB(asof,due);x.bucket=dd<=0?"Current":dd<=30?"1-30":dd<=60?"31-60":dd<=90?"61-90":"90+";}
+    var hd=paid?daysB(x.pdate,x.idate):daysB(asof,x.idate);x.carry=x.amt*A.interest*hd/365;x.transport=(tr.hasOwnProperty(x.zone.toLowerCase())?tr[x.zone.toLowerCase()]:A.trR);
+    var g=(x.gm!=null&&!isNaN(x.gm))?(x.gm>1?x.gm/100:x.gm):A.gm;x.gp=x.amt*g;});
+  var byC={};inv.forEach(function(x){(byC[x.cid]=byC[x.cid]||[]).push(x);});
+  var rows=[];
+  Object.keys(byC).forEach(function(c){var iv=byC[c],tot=iv.reduce(function(s,i){return s+i.amt;},0);
+    var paid=iv.filter(function(i){return i.pdate;});
+    var avgDso=paid.length?mean(paid.map(function(i){return i.topay;})):null;
+    var lat=iv.map(function(i){return i.pdate?i.late:(i.od||0);});
+    var avgLate=lat.length?mean(lat):0;
+    var pctLate=lat.length?lat.filter(function(v){return v>0;}).length/lat.length:0;
+    var outst=iv.reduce(function(s,i){return s+i.outst;},0);
+    var overdue=iv.filter(function(i){return (i.od||0)>0;}).reduce(function(s,i){return s+i.outst;},0);
+    function ag(b){return iv.filter(function(i){return i.bucket===b;}).reduce(function(s,i){return s+i.outst;},0);}
+    var a130=ag("1-30"),a3160=ag("31-60"),a6190=ag("61-90"),a90=ag("90+"),acur=ag("Current");
+    var base=Math.min(60,Math.min(40,avgLate)+pctLate*20);
+    var ageterm=outst>0?(a130*0.25+a3160*0.5+a6190*0.75+a90*1)/outst:0;
+    var share90=outst>0?a90/outst:0;
+    var score=Math.min(100,base+ageterm*45+share90*30);
+    var pd=score<20?0.05:score<40?0.15:score<60?0.3:score<80?0.5:0.7;
+    var ead=outst,el=pd*ead*A.lgd;
+    var tier=score<40?"Low":score<60?"Medium":"High";
+    var qty=iv.reduce(function(s,i){return s+i.qty;},0),norders=iv.length;
+    var gp=iv.reduce(function(s,i){return s+i.gp;},0),transport=iv.reduce(function(s,i){return s+i.transport;},0),handling=norders*A.handle,packaging=qty*A.pack,storage=tot*A.stor*A.hold;
+    var carry=iv.reduce(function(s,i){return s+i.carry;},0),cts=transport+handling+packaging+storage+carry,tm=gp-cts;
+    rows.push({c:c,name:iv[0].name,tot:tot,outst:outst,overdue:overdue,acur:acur,a130:a130,a3160:a3160,a6190:a6190,a90:a90,score:score,pd:pd,ead:ead,el:el,tier:tier,tm:tm,tmpct:tot?tm/tot:0,avgDso:avgDso});});
+  // Margin tier ranks each customer by true-margin RATE (%), not rupees, so a small healthy account is never mistaken for a thin one.
+  var margins=rows.map(function(r){return r.tmpct;}).sort(function(a,b){return a-b;});
+  var m66=pctile(margins,0.66),m33=pctile(margins,0.33);
+  rows.forEach(function(r){
+    r.vtier=r.tmpct>=m66?"High":r.tmpct>=m33?"Medium":"Low";
+    r.action = r.tm<0 ? "Renegotiate or exit"
+      : r.tier==="High" ? (r.vtier==="Low"?"Demarket / tighten terms":"Manage: secure credit, keep")
+      : r.tier==="Low" ? (r.vtier==="High"?"Grow / retain":r.vtier==="Low"?"Reprice to lift the margin":"Grow selectively")
+      : (r.vtier==="Low"?"Review pricing & terms":"Monitor closely");
+  });
+  var sum=function(k){return rows.reduce(function(s,r){return s+r[k];},0);};
+  var dsos=rows.filter(function(r){return r.avgDso!=null;}).map(function(r){return r.avgDso;});
+  return {rows:rows,kpi:{rev:sum("tot"),outst:sum("outst"),overdue:sum("overdue"),el:sum("el"),dso:dsos.length?mean(dsos):0,tm:sum("tm"),tmpct:sum("tot")?sum("tm")/sum("tot"):0,age:{"Current":sum("acur"),"1-30":sum("a130"),"31-60":sum("a3160"),"61-90":sum("a6190"),"90+":sum("a90")}}};
+}
+function inr(x){x=x||0;var n=Math.abs(x);if(n>=1e7)return "₹"+(x/1e7).toFixed(2)+" Cr";if(n>=1e5)return "₹"+(x/1e5).toFixed(1)+" L";return "₹"+Math.round(x).toLocaleString("en-IN");}
+function inrFull(x){return "₹"+Math.round(x||0).toLocaleString("en-IN");}
+
+/* chart hover tooltip */
+var tip=document.createElement("div");
+tip.style.cssText="position:fixed;z-index:50;pointer-events:none;background:var(--ink);color:var(--surface);font-family:var(--mono);font-size:11.5px;padding:6px 9px;border-radius:7px;opacity:0;transition:opacity .1s;max-width:230px;line-height:1.4;box-shadow:0 4px 14px rgba(0,0,0,.18)";
+document.body.appendChild(tip);
+function showTip(html,x,y){tip.innerHTML=html;tip.style.opacity="1";var px=x+14,py=y+14;if(px>innerWidth-240)px=x-tip.offsetWidth-14;tip.style.left=px+"px";tip.style.top=py+"px";}
+function hideTip(){tip.style.opacity="0";}
+function bindTip(el,html,touch){el.addEventListener("mousemove",function(e){showTip(html,e.clientX,e.clientY);});el.addEventListener("mouseleave",hideTip);
+  if(touch){el.addEventListener("touchstart",function(e){var t=e.touches&&e.touches[0];if(!t)return;showTip(html,t.clientX,t.clientY);clearTimeout(el._tt);el._tt=setTimeout(hideTip,2400);},{passive:true});}}
+
+/* glossary tooltips */
+var gl=document.getElementById("gloss");
+function showGloss(el){var t=el.getAttribute("data-term"),d=el.getAttribute("data-def");gl.innerHTML="<div class='t'>"+t+"</div>"+d;
+  var r=el.getBoundingClientRect();gl.classList.add("on");var gw=gl.offsetWidth,gh=gl.offsetHeight;
+  var x=r.left;if(x+gw>innerWidth-12)x=innerWidth-12-gw;if(x<12)x=12;
+  var y=r.top-gh-9;if(y<8)y=r.bottom+9;gl.style.left=x+"px";gl.style.top=y+"px";}
+function hideGloss(){gl.classList.remove("on");}
+document.querySelectorAll(".gl").forEach(function(el){
+  el.addEventListener("mouseenter",function(){showGloss(el);});
+  el.addEventListener("mouseleave",hideGloss);
+  el.addEventListener("focus",function(){showGloss(el);});
+  el.addEventListener("blur",hideGloss);
+});
+
+function el(tag,cls,html){var e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e;}
+function barFill(track,pct,label,color,darkText){
+  var w=Math.max(pct,label?3:0);var fill=el("div","fill"+(darkText&&pct>=28?" dark":""));fill.style.background=color;fill.style.width=w+"%";
+  if(pct>=28)fill.textContent=label;track.appendChild(fill);
+  if(pct<28&&label){var out=el("span","outlabel",label);out.style.left=w+"%";track.appendChild(out);}return fill;
+}
+var curFilter=null,lastRes=null;
+function scrollTable(){var pt=document.getElementById("ptable");if(pt)pt.scrollIntoView({behavior:"smooth",block:"center"});}
+function setFilter(rk,vk){curFilter=(curFilter&&!curFilter.loss&&curFilter.t===rk&&curFilter.v===vk)?null:{t:rk,v:vk};if(lastRes)render(lastRes);if(curFilter)scrollTable();}
+function setLossFilter(){curFilter=(curFilter&&curFilter.loss)?null:{loss:true};if(lastRes)render(lastRes);if(curFilter)scrollTable();}
+function clearFilter(){curFilter=null;if(lastRes)render(lastRes);}
+function buildPriorityTable(res){
+  var rows=curFilter?(curFilter.loss?res.rows.filter(function(r){return r.tm<0;}):res.rows.filter(function(r){return r.tier===curFilter.t&&r.vtier===curFilter.v&&r.tm>=0;})).sort(function(a,b){return b.el-a.el;}):res.rows.slice().sort(function(a,b){return b.el-a.el;}).slice(0,12);
+  var tb=document.getElementById("ptable");
+  tb.innerHTML="<thead><tr><th>Customer</th><th>Risk</th><th class='num'>Score</th><th class='num'>Outstanding</th><th class='num'>True margin</th><th class='num'>Expected loss</th><th>Recommended action</th></tr></thead>";
+  var body=el("tbody");
+  rows.forEach(function(r){var tr=el("tr");
+    tr.appendChild(el("td",null,r.name));
+    tr.appendChild(el("td",null,"<span class='chip "+r.tier+"'>"+r.tier+"</span>"));
+    tr.appendChild(el("td","num",Math.round(r.score)));
+    tr.appendChild(el("td","num",inrFull(r.outst)));
+    tr.appendChild(el("td","num"+(r.tm<0?" neg":""),(r.tmpct*100).toFixed(1)+"%"));
+    tr.appendChild(el("td","num",inrFull(r.el)));
+    tr.appendChild(el("td",null,r.action));body.appendChild(tr);});
+  tb.appendChild(body);
+  var f=document.getElementById("ptfilter");if(f){
+    if(curFilter){var lbl=curFilter.loss?"loss-making":(curFilter.t+" risk / "+curFilter.v+" margin");f.innerHTML=" &middot; showing <b>"+lbl+"</b> ("+rows.length+") <a href='#' id='ptclear'>clear</a>";var c=document.getElementById("ptclear");if(c)c.onclick=function(e){e.preventDefault();clearFilter();};}
+    else f.innerHTML="";}
+}
+function render(res){
+  var k=res.kpi;lastRes=res;
+  var tiles=[["Revenue",inr(k.rev),res.rows.length+" customers"],["Outstanding",inr(k.outst),"unpaid, "+(k.rev?(k.outst/k.rev*100).toFixed(0):0)+"% of sales"],
+    ["Overdue",inr(k.overdue),"unpaid past due date","bad"],["Expected loss",inr(k.el),"likely bad debt, "+(k.rev?(k.el/k.rev*100).toFixed(1):0)+"% of sales","warnc"],
+    ["Days to get paid",Math.round(k.dso)+" days","average, vs 30-day terms"],["True margin",(k.tmpct*100).toFixed(1)+"%","real profit after costs"]];
+  var tc=document.getElementById("tiles");tc.innerHTML="";
+  tiles.forEach(function(t){var d=el("div","tile");d.appendChild(el("div","lab",t[0]));d.appendChild(el("div","val"+(t[3]?" "+t[3]:""),t[1]));d.appendChild(el("div","meta",t[2]));tc.appendChild(d);});
+  var tierColors={High:"var(--crit)",Medium:"var(--warn)",Low:"var(--good)"},tierDark={Medium:true};
+  var counts={High:0,Medium:0,Low:0};res.rows.forEach(function(r){counts[r.tier]++;});
+  var maxC=Math.max(1,counts.High,counts.Medium,counts.Low),ct=document.getElementById("c-tier");ct.innerHTML="";
+  ["High","Medium","Low"].forEach(function(t){var row=el("div","barrow");row.appendChild(el("div","k","<span class='dot' style='background:"+tierColors[t]+"'></span>"+t));
+    var track=el("div","track");barFill(track,counts[t]/maxC*100,String(counts[t]),tierColors[t],tierDark[t]);bindTip(track,"<b>"+t+" risk</b><br>"+counts[t]+" customers",true);row.appendChild(track);ct.appendChild(row);});
+  var ageKeys=["1-30","31-60","61-90","90+"],ageCol=["var(--q1)","var(--q2)","var(--q3)","var(--q4)"];
+  var maxA=Math.max.apply(null,ageKeys.map(function(b){return k.age[b];}).concat([1])),ca=document.getElementById("c-age");ca.innerHTML="";
+  ageKeys.forEach(function(b,i){var row=el("div","barrow");row.appendChild(el("div","k","<span class='dot' style='background:"+ageCol[i]+"'></span>"+b+"d"));
+    var track=el("div","track");barFill(track,k.age[b]/maxA*100,k.age[b]>0?inr(k.age[b]):"",ageCol[i],i===0);bindTip(track,"<b>"+b+" days past due</b><br>"+inrFull(k.age[b])+" outstanding",true);row.appendChild(track);ca.appendChild(row);});
+  var mx={};["High","Medium","Low"].forEach(function(rk){mx[rk]={High:0,Medium:0,Low:0};});
+  res.rows.forEach(function(r){if(r.tm<0)return;mx[r.tier][r.vtier]++;});
+  var maxM=1;Object.keys(mx).forEach(function(rk){["High","Medium","Low"].forEach(function(vk){maxM=Math.max(maxM,mx[rk][vk]);});});
+  var shortAct={High:{Low:"Demarket",Medium:"Manage",High:"Manage"},Medium:{Low:"Reprice",Medium:"Monitor",High:"Monitor"},Low:{Low:"Reprice",Medium:"Grow",High:"Grow"}};
+  var cm=document.getElementById("c-matrix");cm.innerHTML="";cm.appendChild(el("div","mh",""));
+  ["Low","Medium","High"].forEach(function(v){cm.appendChild(el("div","mh",v));});
+  ["High","Medium","Low"].forEach(function(rk){cm.appendChild(el("div","mrh","<span class='dot' style='background:"+tierColors[rk]+"'></span>"+rk));
+    ["Low","Medium","High"].forEach(function(vk){var n=mx[rk][vk],t=n/maxM,act=shortAct[rk][vk];
+      var cell=el("div","cell"+((curFilter&&curFilter.t===rk&&curFilter.v===vk)?" sel":""),"<span class='cn'>"+n+"</span><span class='ca'>"+act+"</span>");
+      cell.style.background="color-mix(in srgb, var(--accent) "+(7+t*60)+"%, var(--surface))";if(t>0.55)cell.style.color="#fff";
+      cell.setAttribute("tabindex","0");cell.setAttribute("role","button");cell.setAttribute("aria-label",rk+" risk, "+vk+" margin, "+n+" customers, action "+act+". Filter the table.");
+      cell.onclick=function(){setFilter(rk,vk);};cell.onkeydown=function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();setFilter(rk,vk);}};
+      bindTip(cell,"<b>"+rk+" risk · "+vk+" margin</b><br>"+n+" customer"+(n===1?"":"s")+" · "+act+"<br><span style='opacity:.7'>click to filter the table</span>");cm.appendChild(cell);});});
+  cm.appendChild(el("div","mcap","↑ Risk tier"));
+  var lossN=res.rows.filter(function(r){return r.tm<0;}).length,ln=document.getElementById("lossnote");
+  if(ln){if(lossN>0){ln.innerHTML="<button type='button' class='lossbtn"+((curFilter&&curFilter.loss)?" sel":"")+"'>"+lossN+" at an outright loss · Renegotiate or exit</button>";ln.firstChild.onclick=function(){setLossFilter();};}else ln.innerHTML="";}
+  buildPriorityTable(res);
+  var rates=PROV;
+  var blab={"Current":"Current (not yet due)","1-30":"1-30 days","31-60":"31-60 days","61-90":"61-90 days","90+":"90+ days"};
+  var pbuckets=["Current","1-30","31-60","61-90","90+"];
+  var ph="<thead><tr><th>Ageing band</th><th class='num'>Receivables</th><th class='num'>Loss rate</th><th class='num'>Provision</th></tr></thead><tbody>";
+  var tbal=0,tprov=0;
+  pbuckets.forEach(function(b){var bal=k.age[b]||0,pr=bal*rates[b];tbal+=bal;tprov+=pr;
+    ph+="<tr><td>"+blab[b]+"</td><td class='num'>"+inrFull(bal)+"</td><td class='num'>"+(rates[b]*100).toFixed(0)+"%</td><td class='num'>"+inrFull(pr)+"</td></tr>";});
+  ph+="</tbody><tfoot><tr><td>Total ECL provision</td><td class='num'>"+inrFull(tbal)+"</td><td class='num'>"+(tbal?(tprov/tbal*100).toFixed(1):0)+"%</td><td class='num'>"+inr(tprov)+"</td></tr></tfoot>";
+  document.getElementById("provmatrix").innerHTML=ph;
+  var rp=document.getElementById("rcv-prov");if(rp)rp.textContent="~"+inr(tprov);
+  var hi=res.rows.filter(function(r){return r.tier==="High";}).length;
+  var thin=res.rows.filter(function(r){return r.tmpct<0.05;}).length;
+  var rt=document.getElementById("rcv-thin");if(rt)rt.textContent=thin+" of "+res.rows.length;
+  var red=res.rows.filter(function(r){return r.tm<0;}).length;
+  document.getElementById("summary").innerHTML="<span class='t'>In plain terms</span>This book is owed <b>"+inr(k.outst)+"</b>, with <b>"+inr(k.overdue)+"</b> already past its due date, and the expected loss on it is about <b>"+inr(k.el)+"</b>. <b>"+hi+" of "+res.rows.length+"</b> customers are high-risk on the same terms as everyone else, and <b>"+thin+"</b> are served at a thin or negative true margin"+(red>0?" ("+red+" at an outright loss)":"")+".";
+}
+var RAW=null;
+function recompute(){if(!RAW)return;var asof=toDate(document.getElementById("asof").value)||new Date();try{render(analyse(RAW,asof));}catch(e){alertMsg(e.message);}}
+function alertMsg(m){var n=document.querySelector(".note div");n.innerHTML="<b>Could not read that file.</b> "+m;}
+var NOTE0=document.querySelector(".note div").innerHTML;
+function clearMsg(){document.querySelector(".note div").innerHTML=NOTE0;}
+function okMsg(inv,cust){document.querySelector(".note div").innerHTML="<b>Loaded your file.</b> "+inv+" invoices across "+cust+" customers. Every metric below is now computed from your data.";}
+function loadBuf(buf){var wb=XLSX.read(buf,{type:"array",cellDates:true});var lastErr=null;
+  for(var s=0;s<wb.SheetNames.length;s++){var ws=wb.Sheets[wb.SheetNames[s]];var rows=XLSX.utils.sheet_to_json(ws,{defval:"",raw:true});
+    if(!rows.length){lastErr=new Error("The file has no rows.");continue;}
+    try{RAW=mapRows(rows);recompute();return {inv:RAW.length,cust:new Set(RAW.map(function(x){return x.cid;})).size};}catch(e){lastErr=e;}}
+  throw lastErr||new Error("The file has no readable sheet.");}
+document.getElementById("file").addEventListener("change",function(e){var f=e.target.files[0];if(!f)return;var r=new FileReader();r.onload=function(){try{var info=loadBuf(new Uint8Array(r.result));okMsg(info.inv,info.cust);}catch(err){alertMsg(err.message);}};r.readAsArrayBuffer(f);});
+document.getElementById("sample").addEventListener("click",function(){document.getElementById("asof").value="2026-10-12";
+  fetch("sample_invoices.csv").then(function(r){return r.arrayBuffer();}).then(function(b){loadBuf(new Uint8Array(b));clearMsg();}).catch(function(){alertMsg("Sample file could not be loaded.");});});
+document.getElementById("asof").addEventListener("change",recompute);
+document.getElementById("fmt").addEventListener("click",function(){document.getElementById("fmtpanel").classList.toggle("open");});
+document.getElementById("assumeBtn").addEventListener("click",function(){document.getElementById("assumepanel").classList.toggle("open");});(function(){function bind(id,fn){var e=document.getElementById(id);e.addEventListener("input",function(){var v=parseFloat(e.value);if(isNaN(v))return;fn(v);recompute();});}
+  bind("a_lgd",function(v){A.lgd=v/100;});bind("a_gm",function(v){A.gm=v/100;});bind("a_int",function(v){A.interest=v/100;});
+  bind("p_cur",function(v){PROV["Current"]=v/100;});bind("p_1",function(v){PROV["1-30"]=v/100;});bind("p_2",function(v){PROV["31-60"]=v/100;});bind("p_3",function(v){PROV["61-90"]=v/100;});bind("p_4",function(v){PROV["90+"]=v/100;});})();
+document.getElementById("copyhdr").addEventListener("click",function(){var h="Customer ID,Customer Name,Invoice No,Invoice Date,Credit Terms (days),Payment Date,Invoice Amount,Qty / Weight,Delivery Zone,Gross Margin %";
+  if(navigator.clipboard)navigator.clipboard.writeText(h).then(function(){document.getElementById("copymsg").textContent="Copied";setTimeout(function(){document.getElementById("copymsg").textContent="";},1500);}).catch(function(){});});
+document.querySelector("label[for=file]").addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();document.getElementById("file").click();}});
+document.getElementById("sample").click();
+</script>
+</body>
+</html>
