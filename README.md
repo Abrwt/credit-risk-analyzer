@@ -12,7 +12,7 @@ On the sample book: **~₹9.7 cr loss provision, and 21 of 175 customers served 
 - Scores each customer's credit risk (0-100), then estimates default probability and expected loss (PD x EAD x LGD).
 - Computes true margin after the full cost to serve each account (transport, handling, packaging, storage, carrying cost).
 - Traces any single customer from headline margin to true margin, with a waterfall chart and a plain-language verdict.
-- Shows KPI tiles, a risk-tier chart, receivables ageing, an IFRS 9 / Ind AS 109 provision matrix, and a clickable risk-by-margin grid that filters a priority table.
+- Shows KPI tiles, a risk-tier chart, receivables ageing, an IFRS 9 / Ind AS 109 provision matrix with illustrative loss rates, and a clickable risk-by-margin grid that filters a priority table.
 - Recomputes live as you move the analysis date, change model assumptions (LGD, cost of capital, provision rates), or upload your own file.
 
 ![Follow the money: one customer's gross profit stepping down through transport, handling, packaging, storage and carrying cost to a negative true margin](story.png)
